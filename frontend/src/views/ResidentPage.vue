@@ -9,7 +9,7 @@
         <h2>📅 {{ todayInfo.date }}</h2>
         <div v-if="todayInfo.menu" class="menu-info">
           <p class="menu-name">{{ todayInfo.menu.menu_name }}</p>
-          <p class="portions">剩余 <strong>{{ todayInfo.menu.remaining_portions }}</strong> 份 / 共 {{ todayInfo.menu.total_portions }} 份</p>
+          <p class="portions">可登记 <strong>{{ todayInfo.menu.available_portions }}</strong> 份 / 共 {{ todayInfo.menu.total_portions }} 份</p>
         </div>
         <p v-else class="no-menu">当日暂未开放登记</p>
         <div class="time-slots">
@@ -24,28 +24,32 @@
 
       <section class="card" v-if="todayInfo.menu && !todayInfo.isDayEnded">
         <h2>📝 剩餐打包登记</h2>
-        <form @submit.prevent="handleSubmit" class="form">
+        <div v-if="!todayInfo.inTimeSlot" class="out-of-slot-notice">
+          <p>⏰ 当前不在可领取时段</p>
+          <p class="notice-sub">请在 11:30-13:00 或 17:00-18:30 时段内提交登记</p>
+        </div>
+        <form @submit.prevent="handleSubmit" class="form" :class="{ disabled: !todayInfo.inTimeSlot }">
           <div class="form-group">
             <label>姓名</label>
-            <input v-model="form.name" type="text" placeholder="请输入姓名" required />
+            <input v-model="form.name" type="text" placeholder="请输入姓名" required :disabled="!todayInfo.inTimeSlot" />
           </div>
           <div class="form-group">
             <label>手机号后四位</label>
-            <input v-model="form.phone_last4" type="text" maxlength="4" placeholder="4位数字" required pattern="\d{4}" />
+            <input v-model="form.phone_last4" type="text" maxlength="4" placeholder="4位数字" required pattern="\d{4}" :disabled="!todayInfo.inTimeSlot" />
           </div>
           <div class="form-group">
             <label>领取份数</label>
             <div class="radio-group">
-              <label class="radio-label" :class="{ active: form.portions === 1 }">
-                <input type="radio" v-model="form.portions" :value="1" /> 1 份
+              <label class="radio-label" :class="{ active: form.portions === 1, disabled: !todayInfo.inTimeSlot }">
+                <input type="radio" v-model="form.portions" :value="1" :disabled="!todayInfo.inTimeSlot" /> 1 份
               </label>
-              <label class="radio-label" :class="{ active: form.portions === 2 }">
-                <input type="radio" v-model="form.portions" :value="2" /> 2 份
+              <label class="radio-label" :class="{ active: form.portions === 2, disabled: !todayInfo.inTimeSlot }">
+                <input type="radio" v-model="form.portions" :value="2" :disabled="!todayInfo.inTimeSlot" /> 2 份
               </label>
             </div>
           </div>
-          <button type="submit" class="btn btn-primary" :disabled="submitting">
-            {{ submitting ? '提交中...' : '提交登记' }}
+          <button type="submit" class="btn btn-primary" :disabled="submitting || !todayInfo.inTimeSlot">
+            {{ !todayInfo.inTimeSlot ? '非登记时段' : (submitting ? '提交中...' : '提交登记') }}
           </button>
         </form>
         <p v-if="message" :class="['message', messageType]">{{ message }}</p>
@@ -122,6 +126,12 @@ export default {
 .day-ended-card { text-align: center; background: linear-gradient(135deg, #f8f9fa, #e9ecef); }
 .day-ended-text { font-size: 18px; font-weight: 600; color: #6c757d; }
 .day-ended-sub { font-size: 14px; color: #adb5bd; margin-top: 4px; }
+.out-of-slot-notice { background: #fff8e1; border-radius: 8px; padding: 12px 14px; margin-bottom: 16px; }
+.out-of-slot-notice p { font-size: 14px; color: #f57c00; font-weight: 500; }
+.out-of-slot-notice .notice-sub { font-size: 12px; color: #ffb74d; font-weight: normal; margin-top: 4px; }
+.form.disabled { opacity: .6; pointer-events: none; }
+.radio-label.disabled { cursor: not-allowed; }
+input:disabled { background: #f5f5f5; cursor: not-allowed; color: #999; }
 .form { display: flex; flex-direction: column; gap: 14px; }
 .form-group { display: flex; flex-direction: column; gap: 4px; }
 .form-group label { font-size: 13px; color: #666; font-weight: 500; }

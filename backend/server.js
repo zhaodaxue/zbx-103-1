@@ -112,7 +112,17 @@ app.get('/api/today', (req, res) => {
     { label: '午间 11:30-13:00', start: '11:30', end: '13:00' },
     { label: '晚间 17:00-18:30', start: '17:00', end: '18:30' }
   ];
-  res.json({ date, menu: menu || null, registrations, timeSlots, inTimeSlot: isInTimeSlot(), isDayEnded: isDayEnded(), isToday: true });
+
+  let menuData = null;
+  if (menu) {
+    const regStats = queryOne('SELECT COALESCE(SUM(portions), 0) as registered_total FROM registrations WHERE date = ?', [date]);
+    menuData = {
+      ...menu,
+      available_portions: menu.total_portions - regStats.registered_total
+    };
+  }
+
+  res.json({ date, menu: menuData, registrations, timeSlots, inTimeSlot: isInTimeSlot(), isDayEnded: isDayEnded(), isToday: true });
 });
 
 app.post('/api/register', (req, res) => {
@@ -136,7 +146,8 @@ app.post('/api/register', (req, res) => {
     return res.status(400).json({ error: '手机号后四位必须为4位数字' });
   }
 
-  if (portions !== 1 && portions !== 2) {
+  const portionsNum = Number(portions);
+  if (!Number.isInteger(portionsNum) || portionsNum < 1 || portionsNum > 2) {
     return res.status(400).json({ error: '领取份数仅可为1或2' });
   }
 
@@ -150,12 +161,13 @@ app.post('/api/register', (req, res) => {
     return res.status(400).json({ error: '同一手机号后四位当日仅可登记一次' });
   }
 
-  if (portions > menu.remaining_portions) {
-    return res.status(400).json({ error: `剩余份数不足，当前剩余 ${menu.remaining_portions} 份` });
+  const regStats = queryOne('SELECT COALESCE(SUM(portions), 0) as registered_total FROM registrations WHERE date = ?', [date]);
+  const available = menu.total_portions - regStats.registered_total;
+  if (portionsNum > available) {
+    return res.status(400).json({ error: `剩余份数不足，当前剩余 ${available} 份` });
   }
 
-  db.run('INSERT INTO registrations (date, name, phone_last4, portions) VALUES (?, ?, ?, ?)', [date, name, phone_last4, portions]);
-  db.run('UPDATE menus SET remaining_portions = remaining_portions - ? WHERE date = ?', [portions, date]);
+  db.run('INSERT INTO registrations (date, name, phone_last4, portions) VALUES (?, ?, ?, ?)', [date, name, phone_last4, portionsNum]);
   saveDb();
 
   const row = queryOne('SELECT last_insert_rowid() as id');
@@ -178,7 +190,14 @@ app.post('/api/confirm/:id', (req, res) => {
     return res.status(400).json({ error: '已确认领取，请勿重复操作' });
   }
 
-  runSql('UPDATE registrations SET status = ? WHERE id = ?', ['confirmed', req.params.id]);
+  const menu = queryOne('SELECT * FROM menus WHERE date = ?', [date]);
+  if (!menu || menu.remaining_portions < reg.portions) {
+    return res.status(400).json({ error: '库存不足，无法确认领取' });
+  }
+
+  db.run('UPDATE registrations SET status = ? WHERE id = ?', ['confirmed', req.params.id]);
+  db.run('UPDATE menus SET remaining_portions = remaining_portions - ? WHERE date = ?', [reg.portions, date]);
+  saveDb();
   res.json({ message: '确认领取成功' });
 });
 
@@ -196,11 +215,16 @@ app.put('/api/menu', (req, res) => {
 
   const existing = queryOne('SELECT * FROM menus WHERE date = ?', [date]);
   if (existing) {
-    const regRow = queryOne('SELECT COALESCE(SUM(portions), 0) as total FROM registrations WHERE date = ?', [date]);
-    const newRemaining = total_portions - regRow.total;
-    if (newRemaining < 0) {
+    const regRow = queryOne(`
+      SELECT
+        COALESCE(SUM(portions), 0) as registered_total,
+        COALESCE(SUM(CASE WHEN status = 'confirmed' THEN portions ELSE 0 END), 0) as confirmed_total
+      FROM registrations WHERE date = ?
+    `, [date]);
+    if (total_portions < regRow.registered_total) {
       return res.status(400).json({ error: '已登记份数超过新设总份数，无法修改' });
     }
+    const newRemaining = total_portions - regRow.confirmed_total;
     runSql('UPDATE menus SET menu_name = ?, total_portions = ?, remaining_portions = ? WHERE date = ?', [menu_name, total_portions, newRemaining, date]);
   } else {
     runSql('INSERT INTO menus (date, menu_name, total_portions, remaining_portions) VALUES (?, ?, ?, ?)', [date, menu_name, total_portions, total_portions]);
@@ -221,10 +245,12 @@ app.get('/api/summary', (req, res) => {
     FROM registrations WHERE date = ?
   `, [date]);
 
+  const total = menu?.total_portions || 0;
   res.json({
     date,
     menu_name: menu?.menu_name || null,
-    total_portions: menu?.total_portions || 0,
+    total_portions: total,
+    available_portions: total - stats.registered_portions,
     remaining_portions: menu?.remaining_portions || 0,
     registered_portions: stats.registered_portions,
     confirmed_portions: stats.confirmed_portions,

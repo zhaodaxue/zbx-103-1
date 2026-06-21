@@ -23,8 +23,8 @@
             <span class="summary-label">已领取（{{ summary.confirmed_count }}人）</span>
           </div>
           <div class="summary-item highlight-remaining">
-            <span class="summary-value">{{ summary.remaining_portions }}</span>
-            <span class="summary-label">剩余</span>
+            <span class="summary-value">{{ summary.available_portions }}</span>
+            <span class="summary-label">可登记</span>
           </div>
         </div>
         <p v-else class="no-data">当日暂无菜单数据</p>
@@ -57,7 +57,7 @@ export default {
   name: 'SummaryPage',
   data() {
     return {
-      summary: { date: '', menu_name: '', total_portions: 0, remaining_portions: 0, registered_portions: 0, confirmed_portions: 0, registered_count: 0, confirmed_count: 0 },
+      summary: { date: '', menu_name: '', total_portions: 0, available_portions: 0, remaining_portions: 0, registered_portions: 0, confirmed_portions: 0, registered_count: 0, confirmed_count: 0 },
       registrations: [],
       loading: true,
       isDayEnded: false
