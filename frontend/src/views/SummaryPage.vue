@@ -1,17 +1,17 @@
 <template>
   <div class="page">
-    <section class="card" v-if="loading">
+    <section class="card" v-if="store.state.loading">
       <p class="loading">加载中...</p>
     </section>
     <template v-else>
       <section class="card">
-        <h2>📊 当日汇总 · {{ summary.date }}</h2>
-        <div v-if="isDayEnded" class="day-ended-banner">
+        <h2>📊 当日汇总 · {{ store.state.date }}</h2>
+        <div v-if="store.state.isDayEnded" class="day-ended-banner">
           <p>🌙 当日运营已结束，数据只读</p>
         </div>
-        <div v-if="summary.menu_name" class="summary-grid">
+        <div v-if="store.state.menu" class="summary-grid">
           <div class="summary-item">
-            <span class="summary-value">{{ summary.total_portions }}</span>
+            <span class="summary-value">{{ store.state.menu.total_portions }}</span>
             <span class="summary-label">总份数</span>
           </div>
           <div class="summary-item highlight-registered">
@@ -23,7 +23,7 @@
             <span class="summary-label">已领取（{{ summary.confirmed_count }}人）</span>
           </div>
           <div class="summary-item highlight-remaining">
-            <span class="summary-value">{{ summary.available_portions }}</span>
+            <span class="summary-value">{{ store.state.menu.available_portions }}</span>
             <span class="summary-label">可登记</span>
           </div>
         </div>
@@ -32,9 +32,9 @@
 
       <section class="card">
         <h2>📋 领取明细</h2>
-        <div v-if="registrations.length === 0" class="empty">暂无登记记录</div>
+        <div v-if="store.state.registrations.length === 0" class="empty">暂无登记记录</div>
         <div v-else class="detail-list">
-          <div v-for="r in registrations" :key="r.id" :class="['detail-item', r.status]">
+          <div v-for="r in store.state.registrations" :key="r.id" :class="['detail-item', r.status]">
             <div class="detail-left">
               <span class="detail-name">{{ r.name }}</span>
               <span class="detail-phone">尾号{{ r.phone_last4 }}</span>
@@ -51,32 +51,33 @@
 </template>
 
 <script>
-import { api } from '../api.js';
+import { inject, computed } from 'vue';
+import { storeKey } from '../store.js';
 
 export default {
   name: 'SummaryPage',
-  data() {
-    return {
-      summary: { date: '', menu_name: '', total_portions: 0, available_portions: 0, remaining_portions: 0, registered_portions: 0, confirmed_portions: 0, registered_count: 0, confirmed_count: 0 },
-      registrations: [],
-      loading: true,
-      isDayEnded: false
-    };
-  },
-  async mounted() {
-    await this.loadData();
-  },
-  methods: {
-    async loadData() {
-      try {
-        const [summaryData, regData, todayData] = await Promise.all([api.getSummary(), api.getRegistrations(), api.getToday()]);
-        this.summary = summaryData;
-        this.registrations = regData;
-        this.isDayEnded = todayData.isDayEnded || false;
-      } finally {
-        this.loading = false;
+  setup() {
+    const store = inject(storeKey);
+
+    const summary = computed(() => {
+      const regs = store.state.registrations;
+      let registered_portions = 0;
+      let confirmed_portions = 0;
+      let registered_count = 0;
+      let confirmed_count = 0;
+      for (const r of regs) {
+        if (r.status === 'confirmed') {
+          confirmed_portions += r.portions;
+          confirmed_count++;
+        } else {
+          registered_portions += r.portions;
+          registered_count++;
+        }
       }
-    }
+      return { registered_portions, confirmed_portions, registered_count, confirmed_count };
+    });
+
+    return { store, summary };
   }
 };
 </script>

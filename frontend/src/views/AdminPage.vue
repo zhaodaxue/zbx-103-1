@@ -2,20 +2,20 @@
   <div class="page">
     <section class="card">
       <h2>🍽 菜单管理</h2>
-      <div v-if="isDayEnded" class="day-ended-banner">
+      <div v-if="store.state.isDayEnded" class="day-ended-banner">
         <p>🌙 当日运营已结束，数据只读</p>
       </div>
       <form @submit.prevent="handleMenuSubmit" class="form">
         <div class="form-group">
           <label>当日菜单名称</label>
-          <input v-model="menuForm.menu_name" type="text" placeholder="例：红烧肉+青菜+米饭" required :disabled="isDayEnded" />
+          <input v-model="menuForm.menu_name" type="text" placeholder="例：红烧肉+青菜+米饭" required :disabled="store.state.isDayEnded" />
         </div>
         <div class="form-group">
           <label>可打包总份数</label>
-          <input v-model.number="menuForm.total_portions" type="number" min="1" placeholder="例：50" required :disabled="isDayEnded" />
+          <input v-model.number="menuForm.total_portions" type="number" min="1" placeholder="例：50" required :disabled="store.state.isDayEnded" />
         </div>
-        <button type="submit" class="btn btn-primary" :disabled="submitting || isDayEnded">
-          {{ isDayEnded ? '当日已结束' : (submitting ? '保存中...' : (menuExists ? '更新菜单' : '发布菜单')) }}
+        <button type="submit" class="btn btn-primary" :disabled="submitting || store.state.isDayEnded">
+          {{ store.state.isDayEnded ? '当日已结束' : (submitting ? '保存中...' : (menuExists ? '更新菜单' : '发布菜单')) }}
         </button>
       </form>
       <p v-if="menuMsg" :class="['message', menuMsgType]">{{ menuMsg }}</p>
@@ -23,9 +23,9 @@
 
     <section class="card">
       <h2>📋 登记列表</h2>
-      <div v-if="registrations.length === 0" class="empty">暂无登记记录</div>
+      <div v-if="store.state.registrations.length === 0" class="empty">暂无登记记录</div>
       <div v-else class="reg-list">
-        <div v-for="r in registrations" :key="r.id" :class="['reg-item', r.status]">
+        <div v-for="r in store.state.registrations" :key="r.id" :class="['reg-item', r.status]">
           <div class="reg-info">
             <span class="reg-name">{{ r.name }}</span>
             <span class="reg-phone">尾号{{ r.phone_last4 }}</span>
@@ -33,77 +33,83 @@
           </div>
           <div class="reg-action">
             <span v-if="r.status === 'confirmed'" class="badge badge-confirmed">✅ 已领取</span>
-            <span v-else-if="isDayEnded" class="badge badge-ended">已结束</span>
+            <span v-else-if="store.state.isDayEnded" class="badge badge-ended">已结束</span>
             <button v-else class="btn btn-sm btn-success" @click="handleConfirm(r.id)" :disabled="confirming === r.id">
               {{ confirming === r.id ? '确认中...' : '确认领取' }}
             </button>
           </div>
         </div>
       </div>
+      <p v-if="confirmError" class="message error">{{ confirmError }}</p>
     </section>
   </div>
 </template>
 
 <script>
-import { api } from '../api.js';
+import { inject, ref, computed, watch } from 'vue';
+import { storeKey } from '../store.js';
 
 export default {
   name: 'AdminPage',
-  data() {
-    return {
-      menuForm: { menu_name: '', total_portions: 1 },
-      menuExists: false,
-      submitting: false,
-      confirming: null,
-      registrations: [],
-      menuMsg: '',
-      menuMsgType: 'success',
-      isDayEnded: false
+  setup() {
+    const store = inject(storeKey);
+    const menuForm = ref({ menu_name: '', total_portions: 1 });
+    const menuExists = computed(() => !!store.state.menu);
+    const submitting = ref(false);
+    const confirming = ref(null);
+    const menuMsg = ref('');
+    const menuMsgType = ref('success');
+    const confirmError = ref('');
+
+    watch(() => store.state.menu, (menu) => {
+      if (menu) {
+        menuForm.value.menu_name = menu.menu_name;
+        menuForm.value.total_portions = menu.total_portions;
+      }
+    }, { immediate: true });
+
+    const handleMenuSubmit = async () => {
+      menuMsg.value = '';
+      confirmError.value = '';
+      submitting.value = true;
+      try {
+        await store.updateMenu(menuForm.value);
+        menuMsg.value = '✅ 菜单更新成功';
+        menuMsgType.value = 'success';
+      } catch (e) {
+        menuMsg.value = '❌ ' + e.message;
+        menuMsgType.value = 'error';
+      } finally {
+        submitting.value = false;
+      }
     };
-  },
-  async mounted() {
-    await this.loadData();
-  },
-  methods: {
-    async loadData() {
+
+    const handleConfirm = async (id) => {
+      confirmError.value = '';
+      confirming.value = id;
+      const { revert } = store.optimisticConfirm(id);
       try {
-        const today = await api.getToday();
-        this.isDayEnded = today.isDayEnded || false;
-        if (today.menu) {
-          this.menuForm.menu_name = today.menu.menu_name;
-          this.menuForm.total_portions = today.menu.total_portions;
-          this.menuExists = true;
-        }
-        this.registrations = today.registrations || [];
-      } catch (e) { /* ignore */ }
-    },
-    async handleMenuSubmit() {
-      this.menuMsg = '';
-      this.submitting = true;
-      try {
-        await api.updateMenu(this.menuForm);
-        this.menuMsg = '✅ 菜单更新成功';
-        this.menuMsgType = 'success';
-        this.menuExists = true;
-        await this.loadData();
+        await store.confirm(id);
       } catch (e) {
-        this.menuMsg = '❌ ' + e.message;
-        this.menuMsgType = 'error';
+        revert();
+        confirmError.value = '❌ ' + e.message;
       } finally {
-        this.submitting = false;
+        confirming.value = null;
       }
-    },
-    async handleConfirm(id) {
-      this.confirming = id;
-      try {
-        await api.confirm(id);
-        await this.loadData();
-      } catch (e) {
-        alert(e.message);
-      } finally {
-        this.confirming = null;
-      }
-    }
+    };
+
+    return {
+      store,
+      menuForm,
+      menuExists,
+      submitting,
+      confirming,
+      menuMsg,
+      menuMsgType,
+      confirmError,
+      handleMenuSubmit,
+      handleConfirm
+    };
   }
 };
 </script>
